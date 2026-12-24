@@ -1,7 +1,53 @@
 'use strict';
 
 // Store prices, price history and similar-item budgets have different certainty.
+// Keep the visitor's planned gift amount separate from Nova's published prices.
+function giftChoice(x) {
+  if (!x.choosePasses && !x.flexAmount) return null;
+  const selectedValue = read('choice:'+x.id,null);
+  if (x.choosePasses) return selectedValue===2 ? 2 : 1;
+  return Number.isFinite(selectedValue) && selectedValue>0 ? selectedValue : x.price;
+}
+
+function plannedPrice(x) {
+  if (typeof x.price!=='number' || !Number.isFinite(x.price) || x.price<0) return null;
+  if (x.choosePasses) return Math.round(x.price*giftChoice(x)*100)/100;
+  return x.flexAmount ? giftChoice(x) : x.price;
+}
+
+function appendGiftChoice(body,x) {
+  if ((!x.choosePasses && !x.flexAmount) || price(x)===null) return;
+  const label=node('label',x.choosePasses?'VIP passes':'Planned gift in USD','gift-choice');
+  const field=node(x.choosePasses?'select':'input');
+  field.setAttribute('aria-label',label.textContent+' · '+x.name);
+  if (x.choosePasses) {
+    for (const n of [1,2]) {
+      const opt=node('option',n===1?'1 pass':'2 passes');
+      opt.value=String(n);
+      field.append(opt);
+    }
+  } else {
+    field.type='number';
+    field.min='0.01';
+    field.step='0.01';
+  }
+  field.value=String(giftChoice(x));
+  field.onchange=()=>{
+    const value=Number(field.value);
+    if (!Number.isFinite(value) || value<0.01 || (x.choosePasses && ![1,2].includes(value))) {
+      field.value=String(giftChoice(x));
+      return;
+    }
+    save('choice:'+x.id,Math.round(value*100)/100);
+    render();
+    if (!$('basketScreen').hidden) renderBasket();
+  };
+  label.append(field);
+  body.append(label);
+}
+
 function priceLabel(x) {
+  if (x.flexAmount && price(x)!==null && giftChoice(x)!==x.price) return money(price(x));
   if (price(x) === null) return 'Price TBD';
   const label = {comparable:'Similar item ≈ ',estimate:'Est. ',resale:'Used ≈ ',from:'From ',suggested:'Suggested '}[x.priceType];
   return (label || '') + money(price(x));
@@ -12,6 +58,7 @@ function covered(x) {
 }
 
 function unavailableReason(x) {
+  if (x.availability === 'review') return 'Awaiting details';
   if (x.availability === 'sold_out') return 'Sold out';
   return covered(x) ? 'Already covered' : '';
 }
@@ -53,7 +100,8 @@ function updateBag(ids) {
 }
 
 function giftSummary(x) {
-  return x.name+(x.buyerNote?' · '+x.buyerNote:'');
+  const count=x.choosePasses ? (giftChoice(x)===2?' · 2 passes':' · 1 pass') : '';
+  return x.name+count+(x.buyerNote?' · '+x.buyerNote:'');
 }
 
 function showPriceInfo(body,x) {
@@ -518,10 +566,11 @@ function wishCard(x, view, count) {
     } : null));
   }
   showPriceInfo(body,x);
+  if (view==='public') appendGiftChoice(body,x);
   const details = node('div',undefined,'wish-links');
   if (price(x)!==null) details.append(node('span',priceLabel(x),'price'));
   if (safe(x.url)) {
-    const a = node('a',price(x)===null?'View price at store ↗':'View product ↗');
+    const a = node('a',x.linkLabel || (x.availability==='review'?'View listing ↗':price(x)===null?'View price at store ↗':'View product ↗'));
     a.href = safe(x.url);
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
