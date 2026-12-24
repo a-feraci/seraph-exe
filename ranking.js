@@ -52,7 +52,12 @@ function updateBag(ids) {
   render();
 }
 
+function giftSummary(x) {
+  return x.name+(x.buyerNote?' · '+x.buyerNote:'');
+}
+
 function showPriceInfo(body,x) {
+  if (x.buyerNote) body.append(node('small',x.buyerNote,'requirement'));
   if (x.availability === 'sold_out') body.append(node('strong','Sold out · Check for restock','requirement'));
   if (x.priceDetail) body.append(node('small',x.priceDetail,'muted'));
 }
@@ -576,7 +581,7 @@ function renderArchive() {
   $('filters').hidden = ranking && topOnly;
   const term = $('search').value.trim().toLowerCase(), cat = $('category').value;
   const visible = (topOnly ? top : rows).filter(x => (ranking && topOnly) ||
-    ((x.name+' '+x.category).toLowerCase().includes(term) && (!cat || x.category===cat) &&
+    ([x.name,x.category,x.collection,x.buyerNote].filter(Boolean).join(' ').toLowerCase().includes(term) && (!cat || x.category===cat) &&
     (local || !$('affordable').checked || bag.includes(x.id) || (!unavailableReason(x) && !need(x,bag) && affordable(x)))));
   if (!topOnly) visible.sort((a,b) => {
     if ($('sort').value==='price') return (price(a)??Infinity)-(price(b)??Infinity);
