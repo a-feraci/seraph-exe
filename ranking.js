@@ -11,6 +11,11 @@ function covered(x) {
   return x?.availability === 'claimed' || x?.availability === 'purchased' || x?.availability === 'received';
 }
 
+function unavailableReason(x) {
+  if (x.availability === 'sold_out') return 'Sold out';
+  return covered(x) ? 'Already covered' : '';
+}
+
 function unlocks(parent) {
   return parent?.availability === 'purchased' || parent?.availability === 'received' ||
     (parent?.availability === 'claimed' && parent.unlockOnClaim === true);
@@ -32,7 +37,7 @@ function eligible(ids) {
   do {
     changed = false;
     for (const x of published) {
-      if (!ids.includes(x.id) || keep.has(x.id) || covered(x)) continue;
+      if (!ids.includes(x.id) || keep.has(x.id) || unavailableReason(x)) continue;
       if (x.requires && !keep.has(x.requires) && !unlocks(published.find(p=>p.id===x.requires))) continue;
       keep.add(x.id);
       changed = true;
@@ -48,6 +53,7 @@ function updateBag(ids) {
 }
 
 function showPriceInfo(body,x) {
+  if (x.availability === 'sold_out') body.append(node('strong','Sold out · Check for restock','requirement'));
   if (x.priceDetail) body.append(node('small',x.priceDetail,'muted'));
 }
 
@@ -522,7 +528,7 @@ function wishCard(x, view, count) {
   if (view==='public') {
     const inBag = bag.includes(x.id);
     const missing = need(x,bag);
-    const state = covered(x) ? 'Already covered' : missing ? 'Locked' : '';
+    const state = unavailableReason(x) || (missing ? 'Locked' : '');
     const toggle = btn(state || (inBag?'Remove from bag':'Add to gift bag'),()=>{
       updateBag(inBag ? bag.filter(id=>id!==x.id) : [...bag,x.id]);
     });
@@ -531,7 +537,7 @@ function wishCard(x, view, count) {
     if (missing && !covered(x)) {
       card.append(node('small',missing,'requirement'));
       const main = published.find(p=>p.id===x.requires);
-      if (main && !covered(main)) {
+      if (main && !unavailableReason(main)) {
         const find = btn('Find main gift',()=>{
           topOnly=false;
           $('category').value='';
@@ -571,7 +577,7 @@ function renderArchive() {
   const term = $('search').value.trim().toLowerCase(), cat = $('category').value;
   const visible = (topOnly ? top : rows).filter(x => (ranking && topOnly) ||
     ((x.name+' '+x.category).toLowerCase().includes(term) && (!cat || x.category===cat) &&
-    (local || !$('affordable').checked || bag.includes(x.id) || (!covered(x) && !need(x,bag) && affordable(x)))));
+    (local || !$('affordable').checked || bag.includes(x.id) || (!unavailableReason(x) && !need(x,bag) && affordable(x)))));
   if (!topOnly) visible.sort((a,b) => {
     if ($('sort').value==='price') return (price(a)??Infinity)-(price(b)??Infinity);
     if ($('sort').value==='hearts' && !ranking) return rating(b)-rating(a) || a.priority-b.priority;
@@ -601,10 +607,10 @@ function renderDraft() {
   for (const x of draft) {
     const row = node('div',undefined,'cartrow');
     const title = (x.topRank?'#'+x.topRank+' · ':'')+x.name+(rating(x)?' · '+'♥'.repeat(rating(x)):'');
-    row.append(photo(x),node('span',title+(covered(x)?' · '+x.availability:'')),btn('Edit',()=>{
+    row.append(photo(x),node('span',title+(x.availability==='sold_out'?' · Sold out':covered(x)?' · '+x.availability:'')),btn('Edit',()=>{
       editing = x.id;
       for (const key of ['name','url','price','category','image']) $('form').elements[key].value=x[key]??'';
-      $('claimState').value = covered(x) ? x.availability : 'unknown';
+      $('claimState').value = unavailableReason(x) ? x.availability : 'unknown';
       setFormRating(rating(x));
       $('form').scrollIntoView({block:'center'});
     }),btn('Delete',()=>{
