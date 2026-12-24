@@ -1,5 +1,341 @@
 'use strict';
 
+// Store prices, price history and similar-item budgets have different certainty.
+function priceLabel(x) {
+  if (price(x) === null) return 'Price TBD';
+  const label = {comparable:'Similar item ≈ ',estimate:'Est. ',resale:'Used ≈ ',from:'From ',suggested:'Suggested '}[x.priceType];
+  return (label || '') + money(price(x));
+}
+
+function covered(x) {
+  return x?.availability === 'claimed' || x?.availability === 'purchased' || x?.availability === 'received';
+}
+
+function unlocks(parent) {
+  return parent?.availability === 'purchased' || parent?.availability === 'received' ||
+    (parent?.availability === 'claimed' && parent.unlockOnClaim === true);
+}
+
+function need(x, ids) {
+  if (!x.requires) return '';
+  const parent = published.find(p => p.id === x.requires);
+  if (!parent) return 'Main gift unavailable';
+  if (ids.includes(parent.id) || unlocks(parent)) return '';
+  if (covered(parent)) return 'Waiting for purchase confirmation';
+  return 'Add '+parent.name+' first';
+}
+
+// Revalidate saved lists on load and after removals, including nested dependencies.
+function eligible(ids) {
+  const keep = new Set();
+  let changed;
+  do {
+    changed = false;
+    for (const x of published) {
+      if (!ids.includes(x.id) || keep.has(x.id) || covered(x)) continue;
+      if (x.requires && !keep.has(x.requires) && !unlocks(published.find(p=>p.id===x.requires))) continue;
+      keep.add(x.id);
+      changed = true;
+    }
+  } while (changed);
+  return [...keep];
+}
+
+function updateBag(ids) {
+  bag = eligible(ids);
+  save('cart',bag);
+  render();
+}
+
+function showPriceInfo(body,x) {
+  if (x.priceDetail) body.append(node('small',x.priceDetail,'muted'));
+}
+
+function renderIdeas() {
+  const panel = $('ideas');
+  panel.replaceChildren();
+  for (const idea of giftIdeas) {
+    const card=node('article');
+    card.append(node('small',idea.category,'muted'),node('h3',idea.name),node('strong',priceLabel(idea)));
+    showPriceInfo(card,idea);
+    const link=node('a',idea.priceType==='resale'?'See price guide ↗':'Visit store ↗');
+    link.href=idea.url;
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    const exists=draft.some(x=>x.id===idea.id);
+    const add=btn(exists?'In draft':'+ Add to draft',()=>{
+      if (draft.some(x=>x.id===idea.id)) return;
+      draft.push({...idea});
+      persistDraft();
+      renderDraft();
+    });
+    add.disabled=exists;
+    card.append(link,add);
+    panel.append(card);
+  }
+}
+
+const giftIdeas = [
+  {
+    "id": "ds-lite",
+    "name": "Nintendo DS Lite — Coral Pink or White",
+    "url": "https://www.pricecharting.com/game/nintendo-ds/coral-pink-nintendo-ds-lite",
+    "category": "Technology & Gaming",
+    "price": 72,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "resale",
+    "priceDetail": "Coral Pink price guide. Look for both screens working and a stylus."
+  },
+  {
+    "id": "dsi",
+    "name": "Nintendo DSi — Pink or White",
+    "url": "https://www.pricecharting.com/game/nintendo-ds/pink-nintendo-dsi-system",
+    "category": "Technology & Gaming",
+    "price": 66,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "resale",
+    "priceDetail": "Pink price guide. Check both screens and charging port."
+  },
+  {
+    "id": "3ds-xl",
+    "name": "Nintendo 3DS XL — Pink + White",
+    "url": "https://www.pricecharting.com/search-products?q=nintendo+3ds+xl+pink+%26+white&type=prices",
+    "category": "Technology & Gaming",
+    "price": 224,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "resale",
+    "priceDetail": "US model. Check the game region."
+  },
+  {
+    "id": "psp-3000",
+    "name": "Sony PSP-3000 — Pearl White",
+    "url": "https://www.pricecharting.com/game/jp-psp/psp-3000-pearl-white",
+    "category": "Technology & Gaming",
+    "price": 86,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "resale",
+    "priceDetail": "Japanese model price guide. Check the battery and charger."
+  },
+  {
+    "id": "pi4-kit",
+    "name": "Raspberry Pi 4B Budget Kit — 2GB",
+    "url": "https://www.pishop.us/product/raspberry-pi-4b-budget-kit/",
+    "category": "Technology & Gaming",
+    "price": 88.25,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceDetail": "Cyberdeck base with power supply. Add a microSD card."
+  },
+  {
+    "id": "pi-touch-2",
+    "name": "Raspberry Pi Touch Display 2 — 7-inch",
+    "url": "https://vilros.com/products/raspberry-pi-touch-display-2?variant=43217462689886",
+    "category": "Technology & Gaming",
+    "price": 76.99,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceDetail": "Cyberdeck touchscreen for Pi 4. Check the mounting space."
+  },
+  {
+    "id": "cricut-explore-5",
+    "name": "Cricut Explore 5",
+    "url": "https://cricut.com/en-us/cutting-machines/cricut-explore/cricut-explore-5/cricut-explore-5/2012400.html",
+    "category": "Art & Creative Supplies",
+    "price": 199,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceDetail": "Cuts printed designs. Pair with an inkjet printer."
+  },
+  {
+    "id": "epson-et-2800",
+    "name": "Epson EcoTank ET-2800",
+    "url": "https://epson.com/For-Work/Printers/Inkjet/EcoTank-ET-2800-Wireless-Color-All-in-One-Cartridge-Free-Supertank-Printer-with-Scan-and-Copy/p/C11CJ66202",
+    "category": "Art & Creative Supplies",
+    "price": 239.99,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceDetail": "Color inkjet for art prints and sticker sheets."
+  },
+  {
+    "id": "wr-button-press",
+    "name": "We R Makers Button Press Kit",
+    "url": "https://americancrafts.com/products/we-r-memory-keepers-button-press-kit",
+    "category": "Art & Creative Supplies",
+    "price": 74.99,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceDetail": "Pin-back buttons and magnets. Sold out when checked."
+  },
+  {
+    "id": "printable-magnets",
+    "name": "Cricut Printable Magnet Sheets · 3 sheets",
+    "url": "https://cricut.com/en-us/materials/material-type/specialty/printable-materials/cricut-printable-magnet-sheets---8.5-in-x-11-in-3-ct/2011767.html",
+    "category": "Art & Creative Supplies",
+    "price": 9.99,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceDetail": "Use with an inkjet printer and Print Then Cut."
+  },
+  {
+    "id": "printable-stickers",
+    "name": "Cricut Printable Waterproof Sticker Set · 20 count",
+    "url": "https://cricut.com/en-us/materials/material-type/vinyl/cricut-printable-waterproof-sticker-set---8.5-in-x-11-in-20-ct/2012035.html",
+    "category": "Art & Creative Supplies",
+    "price": 15.99,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceDetail": "Print on vinyl and apply the laminate before cutting."
+  },
+  {
+    "id": "named-gift-card",
+    "name": "Named Collective gift card",
+    "url": "https://us.namedcollective.com/products/e-gift-card",
+    "category": "Gift Cards & Digital Gifts",
+    "price": 25,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "suggested"
+  },
+  {
+    "id": "fabric-gift-card",
+    "name": "Fabric of the Universe gift card",
+    "url": "https://www.fabricoftheuniverse.com/products/fabric-of-the-universe-gift-card",
+    "category": "Gift Cards & Digital Gifts",
+    "price": 50,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "suggested"
+  },
+  {
+    "id": "truthcard-gift-card",
+    "name": "Truth or Dare gift card",
+    "url": "https://shoptruthordare.com/products/truth-or-dare-gift-card",
+    "category": "Gift Cards & Digital Gifts",
+    "price": 10,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "suggested"
+  },
+  {
+    "id": "vapor-gift-card",
+    "name": "Vapor95 gift card",
+    "url": "https://vapor95.com/collections/gift-card/products/gift-card",
+    "category": "Gift Cards & Digital Gifts",
+    "price": 25,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "suggested"
+  },
+  {
+    "id": "pink-gift-card",
+    "name": "Victoria’s Secret PINK gift card",
+    "url": "https://www.victoriassecret.com/us/pink/gift-cards?brand=pink",
+    "category": "Gift Cards & Digital Gifts",
+    "price": 25,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "suggested"
+  },
+  {
+    "id": "halara-flares",
+    "name": "Halara UltraSculpt crossover flare leggings with pockets",
+    "url": "https://www.halara.com/products/halara-ultrasculpt-high-waisted-crossover-tummy-control-flare-workout-leggings-with-pockets-10-79",
+    "category": "Fashion & Shoes",
+    "price": 39.95,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "estimate",
+    "priceDetail": "Choose a size, inseam and color before publishing."
+  },
+  {
+    "id": "thrivin-card",
+    "name": "Thrivin gymwear gift card",
+    "url": "https://thrivin.com/products/gift-card",
+    "category": "Gift Cards & Digital Gifts",
+    "price": null,
+    "image": "",
+    "priority": 2,
+    "availability": "unknown",
+    "preorderDate": null,
+    "quantityMin": 1,
+    "quantityMax": 1,
+    "priceType": "suggested",
+    "priceDetail": "Starts at €25. Check currency and delivery before gifting."
+  }
+];
+
 const LIMIT = 20;
 let mode = 'public', topOnly = false, formRating = 0;
 const rating = x => [1,2,3,4].includes(x.hearts) ? x.hearts : 0;
@@ -24,7 +360,7 @@ function restoreDraft() {
     const prior = base.get(x.id), local = edits.get(x.id);
     if (prior && !local) continue;
     if (local) {
-      for (const field of ['name','price','category','url','image','priority','hearts','topRank']) {
+      for (const field of ['name','price','category','url','image','priority','hearts','topRank','availability','priceType','priceDetail']) {
         if (prior ? local[field] !== prior[field] : local[field] != null && local[field] !== '') {
           if (local[field] === undefined) delete x[field];
           else x[field] = local[field];
@@ -170,8 +506,9 @@ function wishCard(x, view, count) {
       $('saveStatus').textContent += n ? ' · '+n+'/4 hearts' : ' · Rating cleared';
     } : null));
   }
+  showPriceInfo(body,x);
   const details = node('div',undefined,'wish-links');
-  if (price(x)!==null) details.append(node('span',money(x.price),'price'));
+  if (price(x)!==null) details.append(node('span',priceLabel(x),'price'));
   if (safe(x.url)) {
     const a = node('a',price(x)===null?'View price at store ↗':'View product ↗');
     a.href = safe(x.url);
@@ -184,12 +521,30 @@ function wishCard(x, view, count) {
   if (view==='rank') card.append(positionControls(x,count));
   if (view==='public') {
     const inBag = bag.includes(x.id);
-    const toggle = btn(inBag?'Remove from bag':'Add to gift bag',()=>{
-      bag = inBag ? bag.filter(id=>id!==x.id) : [...bag,x.id];
-      save('cart',bag);
-      render();
+    const missing = need(x,bag);
+    const state = covered(x) ? 'Already covered' : missing ? 'Locked' : '';
+    const toggle = btn(state || (inBag?'Remove from bag':'Add to gift bag'),()=>{
+      updateBag(inBag ? bag.filter(id=>id!==x.id) : [...bag,x.id]);
     });
-    toggle.className = 'bag-action';
+    toggle.disabled=!!state;
+    toggle.className='bag-action';
+    if (missing && !covered(x)) {
+      card.append(node('small',missing,'requirement'));
+      const main = published.find(p=>p.id===x.requires);
+      if (main && !covered(main)) {
+        const find = btn('Find main gift',()=>{
+          topOnly=false;
+          $('category').value='';
+          $('search').value=main.name;
+          $('affordable').checked=false;
+          renderArchive();
+          $('archive').scrollIntoView({block:'start'});
+        });
+        find.className='bag-action';
+        card.append(find);
+      }
+    }
+    if (!missing && x.requires && !covered(x)) card.append(node('small','Main gift included or covered','requirement'));
     card.append(toggle);
   }
   return card;
@@ -216,7 +571,7 @@ function renderArchive() {
   const term = $('search').value.trim().toLowerCase(), cat = $('category').value;
   const visible = (topOnly ? top : rows).filter(x => (ranking && topOnly) ||
     ((x.name+' '+x.category).toLowerCase().includes(term) && (!cat || x.category===cat) &&
-    (local || !$('affordable').checked || bag.includes(x.id) || affordable(x))));
+    (local || !$('affordable').checked || bag.includes(x.id) || (!covered(x) && !need(x,bag) && affordable(x)))));
   if (!topOnly) visible.sort((a,b) => {
     if ($('sort').value==='price') return (price(a)??Infinity)-(price(b)??Infinity);
     if ($('sort').value==='hearts' && !ranking) return rating(b)-rating(a) || a.priority-b.priority;
@@ -240,17 +595,23 @@ function setFormRating(n) {
 }
 
 function renderDraft() {
+  renderIdeas();
   const list = $('draftList');
   list.replaceChildren();
   for (const x of draft) {
     const row = node('div',undefined,'cartrow');
     const title = (x.topRank?'#'+x.topRank+' · ':'')+x.name+(rating(x)?' · '+'♥'.repeat(rating(x)):'');
-    row.append(photo(x),node('span',title),btn('Edit',()=>{
+    row.append(photo(x),node('span',title+(covered(x)?' · '+x.availability:'')),btn('Edit',()=>{
       editing = x.id;
       for (const key of ['name','url','price','category','image']) $('form').elements[key].value=x[key]??'';
+      $('claimState').value = covered(x) ? x.availability : 'unknown';
       setFormRating(rating(x));
       $('form').scrollIntoView({block:'center'});
     }),btn('Delete',()=>{
+      if (draft.some(item=>item.requires===x.id)) {
+        alert('Remove the linked accessories first, or mark the main gift received to keep them available.');
+        return;
+      }
       if (!confirm('Delete this draft item?')) return;
       if (editing===x.id) $('cancelEdit').click();
       draft = draft.filter(i=>i.id!==x.id);
